@@ -97,7 +97,7 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE OCTAHEDRON_SHADER_DIR="${SHAD
 target_compile_definitions(${PROJECT_NAME} PRIVATE OCTAHEDRON_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets/textures")
 target_compile_definitions(${PROJECT_NAME} PRIVATE LAB_VALIDATION_LOG="${CMAKE_CURRENT_BINARY_DIR}/validation.log")
 
-foreach(SHADER_FILE IN ITEMS octahedron.vert octahedron.frag marker.vert marker.frag)
+foreach(SHADER_FILE IN ITEMS octahedron.vert octahedron.frag marker.vert marker.frag shadow.vert)
 	set(SHADER_SOURCE ${CMAKE_SOURCE_DIR}/shaders/${SHADER_FILE})
 	set(SHADER_BINARY ${SHADER_FILE}.spv)
 	set(SHADER_BINARY_PATH ${SHADER_OUTPUT_DIR}/${SHADER_BINARY})

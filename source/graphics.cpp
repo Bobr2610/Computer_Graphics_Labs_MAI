@@ -7,6 +7,96 @@
 
 namespace graphics {
 
+namespace {
+
+constexpr VkImageUsageFlags shadowImageUsage =
+	VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+constexpr VkImageSubresourceRange shadowDepthRange{VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+
+}
+
+VkFormat selectShadowDepthFormat(VkExtent2D extent) {
+	const auto device = internal::context.physical_device;
+	constexpr VkFormatFeatureFlags2 required = VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT |
+		VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT;
+	for (const VkFormat format : {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D16_UNORM}) {
+		VkFormatProperties3 features{};
+		features.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3;
+		VkFormatProperties2 properties{};
+		properties.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2;
+		properties.pNext = &features;
+		vkGetPhysicalDeviceFormatProperties2(device, format, &properties);
+		if ((features.optimalTilingFeatures & required) != required)
+			continue;
+		VkImageFormatProperties imageProperties{};
+		if (vkGetPhysicalDeviceImageFormatProperties(device, format, VK_IMAGE_TYPE_2D,
+				VK_IMAGE_TILING_OPTIMAL, shadowImageUsage, 0, &imageProperties) == VK_SUCCESS &&
+			extent.width <= imageProperties.maxExtent.width &&
+			extent.height <= imageProperties.maxExtent.height &&
+			(imageProperties.sampleCounts & VK_SAMPLE_COUNT_1_BIT))
+			return format;
+	}
+	return VK_FORMAT_UNDEFINED;
+}
+
+bool createShadowMap(VkFormat format, VkExtent2D extent, ShadowMap& map) {
+	const auto& context = internal::context;
+	VkImageCreateInfo imageInfo{};
+	imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+	imageInfo.imageType = VK_IMAGE_TYPE_2D;
+	imageInfo.format = format;
+	imageInfo.extent = {extent.width, extent.height, 1};
+	imageInfo.mipLevels = 1;
+	imageInfo.arrayLayers = 1;
+	imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+	imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+	imageInfo.usage = shadowImageUsage;
+	imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+	VmaAllocationCreateInfo allocationInfo{};
+	allocationInfo.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+	if (vmaCreateImage(context.allocator, &imageInfo, &allocationInfo, &map.image, &map.allocation,
+					   nullptr) != VK_SUCCESS)
+		return false;
+
+	VkImageViewCreateInfo viewInfo{};
+	viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+	viewInfo.image = map.image;
+	viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+	viewInfo.format = format;
+	viewInfo.subresourceRange = shadowDepthRange;
+	if (vkCreateImageView(context.device, &viewInfo, nullptr, &map.view) == VK_SUCCESS)
+		return true;
+	destroyShadowMap(map);
+	return false;
+}
+
+void destroyShadowMap(ShadowMap& map) {
+	const auto& context = internal::context;
+	if (map.view != VK_NULL_HANDLE)
+		vkDestroyImageView(context.device, map.view, nullptr);
+	if (map.image != VK_NULL_HANDLE)
+		vmaDestroyImage(context.allocator, map.image, map.allocation);
+	map = {};
+}
+
+VkSampler createShadowSampler() {
+	VkSamplerCreateInfo samplerInfo{};
+	samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+	samplerInfo.magFilter = VK_FILTER_NEAREST;
+	samplerInfo.minFilter = VK_FILTER_NEAREST;
+	samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+	samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	samplerInfo.compareEnable = VK_TRUE;
+	samplerInfo.compareOp = VK_COMPARE_OP_LESS;
+	VkSampler sampler = VK_NULL_HANDLE;
+	if (vkCreateSampler(internal::context.device, &samplerInfo, nullptr, &sampler) != VK_SUCCESS)
+		return VK_NULL_HANDLE;
+	return sampler;
+}
+
 bool createHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage, GpuBuffer& result) {
 	auto& context = graphics::internal::context;
 	VkBufferCreateInfo bufferInfo{};

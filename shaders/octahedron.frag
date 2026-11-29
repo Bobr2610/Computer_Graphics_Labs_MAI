@@ -20,6 +20,9 @@ layout(set = 0, binding = 0, std140) uniform SceneData {
     vec4 directionalDirection;
     vec4 directionalColorIntensity;
     uvec4 lightCounts;
+    mat4 sunViewProjection;
+    mat4 spotViewProjection;
+    uvec4 shadowEnabled;
 } scene;
 
 layout(set = 0, binding = 1, std430) readonly buffer PointLightBuffer {
@@ -29,6 +32,9 @@ layout(set = 0, binding = 1, std430) readonly buffer PointLightBuffer {
 layout(set = 0, binding = 2, std430) readonly buffer SpotLightBuffer {
     SpotLight spotLights[];
 };
+
+layout(set = 0, binding = 3) uniform sampler2DShadow sunShadowMap;
+layout(set = 0, binding = 4) uniform sampler2DShadow spotShadowMap;
 
 layout(set = 1, binding = 0, std140) uniform ObjectData {
     mat4 model;
@@ -74,15 +80,30 @@ vec3 linearToSrgb(vec3 linearColor) {
     return mix(high, low, lessThanEqual(linearColor, vec3(0.0031308)));
 }
 
+float shadowVisibility(sampler2DShadow shadowMap, mat4 viewProjection) {
+    vec4 clip = viewProjection * vec4(worldPosition, 1.0);
+    if (clip.w <= 0.0)
+        return 1.0;
+    vec3 ndc = clip.xyz / clip.w;
+    if (any(greaterThan(abs(ndc.xy), vec2(1.0))) || ndc.z < 0.0 || ndc.z >= 1.0)
+        return 1.0;
+    return textureGrad(shadowMap, vec3(ndc.xy * 0.5 + 0.5, ndc.z), vec2(0.0), vec2(0.0));
+}
+
 void main() {
     vec3 diffuseColor = texture(albedoMap, texCoord).rgb * objectData.albedo.rgb;
     if ((effect.flags & 1u) != 0u) {
-        vec2 animatedOffset = vec2(
-            sin(effect.time + texCoord.y * 8.0),
-            cos(effect.time * 0.8 + texCoord.x * 10.0)) * 0.045;
+        vec2 fromCenter = texCoord - vec2(0.5, 1.0 / 3.0);
+        float distanceFromCenter = length(fromCenter);
+        vec2 direction = fromCenter / max(distanceFromCenter, 0.0001);
+        float rippleTime = mod(effect.time, 3.0);
+        float wavePosition = distanceFromCenter - rippleTime * 0.4;
+        float ripple = sin(wavePosition * 40.0) * exp(-wavePosition * wavePosition * 100.0)
+            * (1.0 - smoothstep(2.0, 3.0, rippleTime));
+        vec2 animatedOffset = direction * ripple * 0.045;
         vec3 shiftedSample = texture(albedoMap, texCoord + animatedOffset).rgb;
         vec3 scaledSample = texture(albedoMap, texCoord * effect.scale - animatedOffset).rgb;
-        float colorWave = 0.72 + 0.28 * sin(effect.time * 2.0 + (texCoord.x + texCoord.y) * 9.0);
+        float colorWave = 1.0 + 0.25 * ripple;
         vec3 layeredColor = (diffuseColor + shiftedSample + scaledSample) / 3.0;
         diffuseColor = mix(diffuseColor, layeredColor, effect.strength) * colorWave;
     }
@@ -94,8 +115,10 @@ void main() {
 
     vec3 result = diffuseColor * scene.ambientColorIntensity.rgb * scene.ambientColorIntensity.a;
     vec3 directional = safeNormalize(scene.directionalDirection.xyz);
+    float sunVisibility = scene.shadowEnabled.x != 0u
+        ? shadowVisibility(sunShadowMap, scene.sunViewProjection) : 1.0;
     result += evaluateBlinnPhong(normal, viewDirection, directional,
-        scene.directionalColorIntensity.rgb * scene.directionalColorIntensity.a,
+        scene.directionalColorIntensity.rgb * scene.directionalColorIntensity.a * sunVisibility,
         diffuseColor, specularColor, shininess);
 
     for (uint i = 0; i < scene.lightCounts.x; ++i) {
@@ -117,6 +140,8 @@ void main() {
                                      spotLights[i].coneCosines.x, coneCosine);
         vec3 radiance = spotLights[i].colorIntensity.rgb
             * spotLights[i].colorIntensity.a * coneFactor / distanceSquared;
+        if (i == 0u && scene.shadowEnabled.y != 0u && coneFactor > 0.0)
+            radiance *= shadowVisibility(spotShadowMap, scene.spotViewProjection);
         result += evaluateBlinnPhong(normal, viewDirection, lightDirection,
             radiance, diffuseColor, specularColor, shininess);
     }

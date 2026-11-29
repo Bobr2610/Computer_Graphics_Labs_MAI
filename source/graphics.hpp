@@ -17,6 +17,17 @@ struct GpuBuffer {
 	VkDeviceSize size = 0;
 };
 
+struct ShadowMap {
+	VkImage image = VK_NULL_HANDLE;
+	VmaAllocation allocation = VK_NULL_HANDLE;
+	VkImageView view = VK_NULL_HANDLE;
+};
+
+VkFormat selectShadowDepthFormat(VkExtent2D extent);
+bool createShadowMap(VkFormat format, VkExtent2D extent, ShadowMap& map);
+void destroyShadowMap(ShadowMap& map);
+VkSampler createShadowSampler();
+
 bool createHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage, GpuBuffer& result);
 bool createDeviceLocalBuffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage,
 							 GpuBuffer& result);

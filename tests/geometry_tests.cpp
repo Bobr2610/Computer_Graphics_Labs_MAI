@@ -110,6 +110,30 @@ void checkTransforms() {
 	}
 }
 
+void checkShadowProjections() {
+	const math::Vec3 eye{0.0f, 20.0f, 0.0f};
+	const auto view = math::lookAt(eye, {0.0f, 0.0f, 0.0f});
+	const auto sun = math::orthographicMatrix(6.0f, 6.0f, 0.1f, 40.0f);
+	const auto origin = projectToNdc(view, sun, {0.0f, 0.0f, 0.0f});
+	const auto edge = projectToNdc(view, sun, {-6.0f, 0.0f, 6.0f});
+	require(close(origin.x, 0.0f) && close(origin.y, 0.0f), "Vertical sun must aim at the center");
+	require(close(edge.x, 1.0f) && close(edge.y, -1.0f), "Sun coverage must have the requested square bounds");
+	require(close(projectToNdc(view, sun, {0.0f, 19.9f, 0.0f}).z, 0.0f) &&
+			close(projectToNdc(view, sun, {0.0f, -20.0f, 0.0f}).z, 1.0f),
+			"Sun near and far planes must map to Vulkan depth");
+
+	const auto spotView = math::viewAlong({0, 0, 0}, {0, 0, -1});
+	for (const float outerAngle : {2.0f, 28.0f, 89.0f}) {
+		const auto spot = math::perspectiveMatrix(1.0f, 2.0f * outerAngle, 0.1f, 100.0f);
+		const float coneRadius = std::tan(outerAngle * math::pi / 180.0f) * 2.0f;
+		require(close(projectToNdc(spotView, spot, {coneRadius, 0.0f, -2.0f}).x, 1.0f),
+				"Spotlight projection must match the outer cone all the way to the edge");
+		require(close(projectToNdc(spotView, spot, {0, 0, -0.1f}).z, 0.0f) &&
+				close(projectToNdc(spotView, spot, {0, 0, -100.0f}).z, 1.0f),
+				"Spotlight near and far planes must map to Vulkan depth");
+	}
+}
+
 // Both projections flip the y axis for the y-down screen space, so the faces
 // turned to the camera have a negative signed area in framebuffer coordinates,
 // which Vulkan classifies as counterclockwise when selecting front faces.
@@ -137,6 +161,7 @@ int main() {
 	try {
 		checkOctahedron();
 		checkTransforms();
+		checkShadowProjections();
 		checkWinding();
 		std::cout << "Geometry and projection checks passed\n";
 		return 0;

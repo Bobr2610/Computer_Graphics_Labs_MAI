@@ -48,7 +48,7 @@ Octahedron UVs are generated per face, duplicating seam vertices so triangles do
 ## Demonstration route
 
 1. In **Objects**, set the main octahedron to **Night sky**, the second octahedron to **Warm clay**, and the floor to **Moss stone**. Each selector changes only its own model.
-2. In **Material**, toggle **Animated multi-sample on main object** and watch the moving color modulation on the main octahedron. The effect samples the selected albedo at three time-varying coordinate sets.
+2. In **Material**, toggle **Animated multi-sample on main object** and watch the ripples move outward from the center of each face. The effect combines three samples of the selected albedo with moving color modulation.
 3. Return to **Objects** and select **Night sky** for the main octahedron. In **Lights**, press **Turn lights off**. Its emissive star pixels remain visible while the diffuse surface darkens. Turn the lights back on, then set **Specular strength** to zero and back up to compare the night material's mapped highlights.
 4. Switch the main octahedron or floor to **Moss stone** and set specular strength above zero. Its black specular fallback removes the mapped highlight; its emissive noise remains visible in darkness, including on the floor.
 5. Select **Perspective** and **Orthographic** in the Camera tab, then use WASD and RMB to inspect the UV mapping from different angles.

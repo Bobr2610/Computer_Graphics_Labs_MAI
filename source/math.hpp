@@ -137,37 +137,45 @@ inline Mat4 viewMatrix() {
 	return translationMatrix(0.0f, 0.0f, -5.0f);
 }
 
-inline Mat4 viewMatrix(const Vec3 &cameraPosition, float yawRadians, float pitchRadians) {
-	const float cosinePitch = std::cos(pitchRadians);
-	const Vec3 forward = normalize({
-		cosinePitch * std::sin(yawRadians),
-		std::sin(pitchRadians),
-		-cosinePitch * std::cos(yawRadians),
-	});
-	const Vec3 worldUp{0.0f, 1.0f, 0.0f};
-	const Vec3 right = normalize(cross(forward, worldUp));
+inline Mat4 viewAlong(const Vec3 &eye, const Vec3 &direction) {
+	const Vec3 forward = normalize(direction);
+	const Vec3 upAxis = std::abs(forward.y) > 0.9999f
+							? Vec3{0.0f, 0.0f, 1.0f} : Vec3{0.0f, 1.0f, 0.0f};
+	const Vec3 right = normalize(cross(forward, upAxis));
 	const Vec3 up = cross(right, forward);
 
 	Mat4 result = identityMatrix();
 	result.at(0, 0) = right.x;
 	result.at(0, 1) = right.y;
 	result.at(0, 2) = right.z;
-	result.at(0, 3) = -dot(right, cameraPosition);
+	result.at(0, 3) = -dot(right, eye);
 	result.at(1, 0) = up.x;
 	result.at(1, 1) = up.y;
 	result.at(1, 2) = up.z;
-	result.at(1, 3) = -dot(up, cameraPosition);
+	result.at(1, 3) = -dot(up, eye);
 	result.at(2, 0) = -forward.x;
 	result.at(2, 1) = -forward.y;
 	result.at(2, 2) = -forward.z;
-	result.at(2, 3) = dot(forward, cameraPosition);
+	result.at(2, 3) = dot(forward, eye);
 	return result;
 }
 
-inline Mat4 perspectiveMatrix(float aspect, float fieldOfViewDegrees = 50.0f) {
-	const float nearPlane = 0.1f;
-	const float farPlane = 100.0f;
-	const float fieldOfView = std::clamp(fieldOfViewDegrees, 15.0f, 110.0f) * pi / 180.0f;
+inline Mat4 lookAt(const Vec3 &eye, const Vec3 &target) {
+	return viewAlong(eye, subtract(target, eye));
+}
+
+inline Mat4 viewMatrix(const Vec3 &cameraPosition, float yawRadians, float pitchRadians) {
+	const float cosinePitch = std::cos(pitchRadians);
+	const Vec3 forward{
+		cosinePitch * std::sin(yawRadians),
+		std::sin(pitchRadians),
+		-cosinePitch * std::cos(yawRadians),
+	};
+	return viewAlong(cameraPosition, forward);
+}
+
+inline Mat4 perspectiveMatrix(float aspect, float fieldOfViewDegrees, float nearPlane, float farPlane) {
+	const float fieldOfView = fieldOfViewDegrees * pi / 180.0f;
 	const float focal = 1.0f / std::tan(0.5f * fieldOfView);
 	Mat4 result{};
 	result.at(0, 0) = focal / aspect;
@@ -178,17 +186,22 @@ inline Mat4 perspectiveMatrix(float aspect, float fieldOfViewDegrees = 50.0f) {
 	return result;
 }
 
-inline Mat4 orthographicMatrix(float aspect) {
-	const float halfHeight = 2.6f / std::min(1.0f, aspect);
-	const float halfWidth = halfHeight * aspect;
-	const float nearPlane = 0.1f;
-	const float farPlane = 100.0f;
+inline Mat4 perspectiveMatrix(float aspect, float fieldOfViewDegrees = 50.0f) {
+	return perspectiveMatrix(aspect, std::clamp(fieldOfViewDegrees, 15.0f, 110.0f), 0.1f, 100.0f);
+}
+
+inline Mat4 orthographicMatrix(float halfWidth, float halfHeight, float nearPlane, float farPlane) {
 	Mat4 result = identityMatrix();
 	result.at(0, 0) = 1.0f / halfWidth;
 	result.at(1, 1) = -1.0f / halfHeight;
 	result.at(2, 2) = 1.0f / (nearPlane - farPlane);
 	result.at(2, 3) = nearPlane / (nearPlane - farPlane);
 	return result;
+}
+
+inline Mat4 orthographicMatrix(float aspect) {
+	const float halfHeight = 2.6f / std::min(1.0f, aspect);
+	return orthographicMatrix(halfHeight * aspect, halfHeight, 0.1f, 100.0f);
 }
 
 inline Mat4 modelMatrix(const Vec3 &position, const Vec3 &rotationRadians, const Vec3 &scale) {
