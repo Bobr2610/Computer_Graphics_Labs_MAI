@@ -10,6 +10,7 @@ struct SpotLight {
     vec4 direction;
     vec4 colorIntensity;
     vec4 coneCosines;
+    mat4 shadowViewProjection;
 };
 
 layout(set = 0, binding = 0, std140) uniform SceneData {
@@ -21,7 +22,6 @@ layout(set = 0, binding = 0, std140) uniform SceneData {
     vec4 directionalColorIntensity;
     uvec4 lightCounts;
     mat4 sunViewProjection;
-    mat4 spotViewProjection;
     uvec4 shadowEnabled;
 } scene;
 
@@ -34,7 +34,7 @@ layout(set = 0, binding = 2, std430) readonly buffer SpotLightBuffer {
 };
 
 layout(set = 0, binding = 3) uniform sampler2DShadow sunShadowMap;
-layout(set = 0, binding = 4) uniform sampler2DShadow spotShadowMap;
+layout(set = 0, binding = 4) uniform sampler2DArrayShadow spotShadowMaps;
 
 layout(set = 1, binding = 0, std140) uniform ObjectData {
     mat4 model;
@@ -80,14 +80,15 @@ vec3 linearToSrgb(vec3 linearColor) {
     return mix(high, low, lessThanEqual(linearColor, vec3(0.0031308)));
 }
 
-float shadowVisibility(sampler2DShadow shadowMap, mat4 viewProjection) {
+bool shadowCoordinates(mat4 viewProjection, out vec3 coordinates) {
     vec4 clip = viewProjection * vec4(worldPosition, 1.0);
     if (clip.w <= 0.0)
-        return 1.0;
+        return false;
     vec3 ndc = clip.xyz / clip.w;
     if (any(greaterThan(abs(ndc.xy), vec2(1.0))) || ndc.z < 0.0 || ndc.z >= 1.0)
-        return 1.0;
-    return textureGrad(shadowMap, vec3(ndc.xy * 0.5 + 0.5, ndc.z), vec2(0.0), vec2(0.0));
+        return false;
+    coordinates = vec3(ndc.xy * 0.5 + 0.5, ndc.z);
+    return true;
 }
 
 void main() {
@@ -115,8 +116,10 @@ void main() {
 
     vec3 result = diffuseColor * scene.ambientColorIntensity.rgb * scene.ambientColorIntensity.a;
     vec3 directional = safeNormalize(scene.directionalDirection.xyz);
-    float sunVisibility = scene.shadowEnabled.x != 0u
-        ? shadowVisibility(sunShadowMap, scene.sunViewProjection) : 1.0;
+    vec3 coordinates;
+    float sunVisibility = 1.0;
+    if (scene.shadowEnabled.x != 0u && shadowCoordinates(scene.sunViewProjection, coordinates))
+        sunVisibility = textureGrad(sunShadowMap, coordinates, vec2(0.0), vec2(0.0));
     result += evaluateBlinnPhong(normal, viewDirection, directional,
         scene.directionalColorIntensity.rgb * scene.directionalColorIntensity.a * sunVisibility,
         diffuseColor, specularColor, shininess);
@@ -140,8 +143,11 @@ void main() {
                                      spotLights[i].coneCosines.x, coneCosine);
         vec3 radiance = spotLights[i].colorIntensity.rgb
             * spotLights[i].colorIntensity.a * coneFactor / distanceSquared;
-        if (i == 0u && scene.shadowEnabled.y != 0u && coneFactor > 0.0)
-            radiance *= shadowVisibility(spotShadowMap, scene.spotViewProjection);
+        if (scene.shadowEnabled.y != 0u && coneFactor > 0.0 && spotLights[i].colorIntensity.a > 0.0
+                && shadowCoordinates(spotLights[i].shadowViewProjection, coordinates)) {
+            vec4 lookup = vec4(coordinates.xy, float(i), coordinates.z);
+            radiance *= textureGrad(spotShadowMaps, lookup, vec2(0.0), vec2(0.0));
+        }
         result += evaluateBlinnPhong(normal, viewDirection, lightDirection,
             radiance, diffuseColor, specularColor, shininess);
     }

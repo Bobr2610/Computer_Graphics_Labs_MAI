@@ -21,10 +21,12 @@ struct ShadowMap {
 	VkImage image = VK_NULL_HANDLE;
 	VmaAllocation allocation = VK_NULL_HANDLE;
 	VkImageView view = VK_NULL_HANDLE;
+	std::vector<VkImageView> layerViews;
 };
 
-VkFormat selectShadowDepthFormat(VkExtent2D extent);
-bool createShadowMap(VkFormat format, VkExtent2D extent, ShadowMap& map);
+VkFormat selectShadowDepthFormat(VkExtent2D extent, uint32_t& maxLayers);
+bool createShadowMap(VkFormat format, VkExtent2D extent, VkImageViewType viewType,
+					 uint32_t layers, ShadowMap& map);
 void destroyShadowMap(ShadowMap& map);
 VkSampler createShadowSampler();
 

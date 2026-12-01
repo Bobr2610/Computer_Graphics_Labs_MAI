@@ -15,7 +15,7 @@ constexpr VkImageSubresourceRange shadowDepthRange{VK_IMAGE_ASPECT_DEPTH_BIT, 0,
 
 }
 
-VkFormat selectShadowDepthFormat(VkExtent2D extent) {
+VkFormat selectShadowDepthFormat(VkExtent2D extent, uint32_t& maxLayers) {
 	const auto device = internal::context.physical_device;
 	constexpr VkFormatFeatureFlags2 required = VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT |
 		VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT;
@@ -33,13 +33,16 @@ VkFormat selectShadowDepthFormat(VkExtent2D extent) {
 				VK_IMAGE_TILING_OPTIMAL, shadowImageUsage, 0, &imageProperties) == VK_SUCCESS &&
 			extent.width <= imageProperties.maxExtent.width &&
 			extent.height <= imageProperties.maxExtent.height &&
-			(imageProperties.sampleCounts & VK_SAMPLE_COUNT_1_BIT))
+			(imageProperties.sampleCounts & VK_SAMPLE_COUNT_1_BIT)) {
+			maxLayers = imageProperties.maxArrayLayers;
 			return format;
+		}
 	}
 	return VK_FORMAT_UNDEFINED;
 }
 
-bool createShadowMap(VkFormat format, VkExtent2D extent, ShadowMap& map) {
+bool createShadowMap(VkFormat format, VkExtent2D extent, VkImageViewType viewType,
+					 uint32_t layers, ShadowMap& map) {
 	const auto& context = internal::context;
 	VkImageCreateInfo imageInfo{};
 	imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -47,7 +50,7 @@ bool createShadowMap(VkFormat format, VkExtent2D extent, ShadowMap& map) {
 	imageInfo.format = format;
 	imageInfo.extent = {extent.width, extent.height, 1};
 	imageInfo.mipLevels = 1;
-	imageInfo.arrayLayers = 1;
+	imageInfo.arrayLayers = layers;
 	imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
 	imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
 	imageInfo.usage = shadowImageUsage;
@@ -62,17 +65,33 @@ bool createShadowMap(VkFormat format, VkExtent2D extent, ShadowMap& map) {
 	VkImageViewCreateInfo viewInfo{};
 	viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
 	viewInfo.image = map.image;
-	viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+	viewInfo.viewType = viewType;
 	viewInfo.format = format;
 	viewInfo.subresourceRange = shadowDepthRange;
-	if (vkCreateImageView(context.device, &viewInfo, nullptr, &map.view) == VK_SUCCESS)
-		return true;
-	destroyShadowMap(map);
-	return false;
+	viewInfo.subresourceRange.layerCount = layers;
+	if (vkCreateImageView(context.device, &viewInfo, nullptr, &map.view) != VK_SUCCESS) {
+		destroyShadowMap(map);
+		return false;
+	}
+	if (viewType == VK_IMAGE_VIEW_TYPE_2D_ARRAY) {
+		viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+		viewInfo.subresourceRange.layerCount = 1;
+		map.layerViews.resize(layers);
+		for (uint32_t i = 0; i < layers; ++i) {
+			viewInfo.subresourceRange.baseArrayLayer = i;
+			if (vkCreateImageView(context.device, &viewInfo, nullptr, &map.layerViews[i]) != VK_SUCCESS) {
+				destroyShadowMap(map);
+				return false;
+			}
+		}
+	}
+	return true;
 }
 
 void destroyShadowMap(ShadowMap& map) {
 	const auto& context = internal::context;
+	for (VkImageView view : map.layerViews)
+		vkDestroyImageView(context.device, view, nullptr);
 	if (map.view != VK_NULL_HANDLE)
 		vkDestroyImageView(context.device, map.view, nullptr);
 	if (map.image != VK_NULL_HANDLE)

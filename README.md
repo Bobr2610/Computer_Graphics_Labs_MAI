@@ -31,6 +31,7 @@ CMake compiles the GLSL files to SPIR-V in the build directory. Texture files ar
 - **Objects:** edit the main octahedron transform, show or hide the second octahedron and floor, choose a texture independently for each model, and control the existing object animation.
 - **Material:** change the texture tint, Blinn–Phong shininess, specular-map strength, emissive-map strength, and the animated multi-sample effect on the main octahedron.
 - **Lights:** use **Turn lights off/on** to toggle all illumination while preserving light settings. Select a point or spot light and edit its coordinates, color, intensity, direction, and cone angles. Light markers remain visual helpers and do not determine whether a light illuminates the scene.
+- **Shadows** controls the sun and spotlight shadows. In **Spot only**, use **Add spotlight** and **Aim at object** to see a floor shadow from each light. Each spotlight has its own 2048 × 2048 depth layer.
 - **Reset scene:** restores camera, objects, textures, and lighting defaults.
 
 ## Included texture materials
